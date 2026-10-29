@@ -278,7 +278,7 @@ public final class CallService extends Service {
         if (textReminder) {
             ReminderScheduler.cancelRetry(this, scheduleId, phase);
             announceQuestion(0);
-            startForeground(NOTIFICATION_ID, reminderNotification(question(), true));
+            startForeground(NOTIFICATION_ID, reminderNotification(displayQuestion(), true));
         } else {
             handler.postDelayed(missedCall, RING_TIMEOUT_MS);
         }
@@ -289,7 +289,7 @@ public final class CallService extends Service {
     private void answer() {
         if (!active || answered) return;
         answered = true;
-        speakerOn = false;
+        speakerOn = true; // Lite build: answered calls start on speaker.
         connectedAtMillis = System.currentTimeMillis();
         step = 0;
         handler.removeCallbacks(missedCall);
@@ -313,7 +313,7 @@ public final class CallService extends Service {
         pendingTextStep = -2;
         transitioning = false;
         writeSession();
-        showOngoingNotification(question());
+        showOngoingNotification(displayQuestion());
         broadcastState();
         if (textReminder) {
             if (ReminderScheduler.PHASE_MEAL.equals(phase)) pendingTextStep = -1;
@@ -457,7 +457,7 @@ public final class CallService extends Service {
         transitioning = false;
         handler.removeCallbacks(unansweredQuestion);
         writeSession();
-        showOngoingNotification(question());
+        showOngoingNotification(displayQuestion());
         broadcastState();
         handler.postDelayed(unansweredQuestion,
                 textReminder ? ANSWER_TIMEOUT_MS : ANSWER_TIMEOUT_MS + 30_000L);
@@ -731,10 +731,10 @@ public final class CallService extends Service {
             builder.setStyle(new Notification.BigTextStyle()
                             .bigText(incoming))
                     .addAction(new Notification.Action.Builder(null,
-                            AppLanguage.ui(language, "Reject"),
+                            AppLanguage.ui(UI_LANGUAGE, "Reject"),
                             actionPending(ACTION_REJECT, 31, -1)).build())
                     .addAction(new Notification.Action.Builder(null,
-                            AppLanguage.ui(language, "Answer"),
+                            AppLanguage.ui(UI_LANGUAGE, "Answer"),
                             answerAndOpenPending()).build());
         }
         return nonClearable(builder.build());
@@ -760,7 +760,7 @@ public final class CallService extends Service {
         } else {
             builder.setStyle(new Notification.BigTextStyle().bigText(question))
                     .addAction(new Notification.Action.Builder(null,
-                            AppLanguage.ui(language, "Hang up"),
+                            AppLanguage.ui(UI_LANGUAGE, "Hang up"),
                             actionPending(ACTION_END, 33, -1)).build());
         }
         return nonClearable(builder.build());
@@ -775,7 +775,7 @@ public final class CallService extends Service {
                 .setOngoing(true);
         if (fullScreen) builder.setFullScreenIntent(activityPending(), true);
         if (!finalizing) builder.addAction(new Notification.Action.Builder(null,
-                AppLanguage.ui(language, "Remind me later"),
+                AppLanguage.ui(UI_LANGUAGE, "Remind me later"),
                 actionPending(ACTION_REJECT, 31, -1)).build());
         return nonClearable(builder.build());
     }
@@ -816,8 +816,8 @@ public final class CallService extends Service {
     private void restoreCallNotification() {
         if (!active) return;
         String text = getSharedPreferences(SESSION, MODE_PRIVATE)
-                .getString("question", answered ? question()
-                        : AppLanguage.ui(language, "Reminder call"));
+                .getString("question", answered ? displayQuestion()
+                        : AppLanguage.ui(UI_LANGUAGE, "Reminder call"));
         startForeground(NOTIFICATION_ID,
                 answered ? ongoingNotification(text) : incomingNotification());
     }
@@ -878,8 +878,8 @@ public final class CallService extends Service {
         if (!active) return;
         callScreenVisible = visible;
         String text = getSharedPreferences(SESSION, MODE_PRIVATE)
-                .getString("question", answered ? question()
-                        : AppLanguage.ui(language, "Reminder call"));
+                .getString("question", answered ? displayQuestion()
+                        : AppLanguage.ui(UI_LANGUAGE, "Reminder call"));
         startForeground(NOTIFICATION_ID,
                 answered ? ongoingNotification(text) : incomingNotification());
     }
@@ -900,7 +900,7 @@ public final class CallService extends Service {
                     : AppLanguage.normalize(schedule.language);
         }
         startForeground(NOTIFICATION_ID,
-                answered ? ongoingNotification(question()) : incomingNotification());
+                answered ? ongoingNotification(displayQuestion()) : incomingNotification());
     }
 
     private void stopWithoutCall() {
@@ -949,7 +949,27 @@ public final class CallService extends Service {
                 audioManager.setSpeakerphoneOn(speakerOn);
             }
         } catch (SecurityException | IllegalArgumentException ignored) {}
+        // Some OEM audio stacks (seen on MediaTek Realme) drop a device request sent right after the
+        // mode switch, so re-check it once the mode has settled.
+        handler.removeCallbacks(reapplyVoiceRoute);
+        handler.postDelayed(reapplyVoiceRoute, 400L);
+        handler.postDelayed(reapplyVoiceRoute, 1_200L);
     }
+
+    private final Runnable reapplyVoiceRoute = () -> {
+        if (!active || !answered || !voiceRouteConfigured || audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                AudioDeviceInfo preferred = preferredCommunicationDevice(speakerOn);
+                AudioDeviceInfo current = audioManager.getCommunicationDevice();
+                if (preferred != null && (current == null || current.getType() != preferred.getType())) {
+                    audioManager.setCommunicationDevice(preferred);
+                }
+            } else if (audioManager.isSpeakerphoneOn() != speakerOn) {
+                audioManager.setSpeakerphoneOn(speakerOn);
+            }
+        } catch (SecurityException | IllegalArgumentException ignored) {}
+    };
 
     private AudioDeviceInfo preferredCommunicationDevice(boolean speaker) {
         if (audioManager == null || Build.VERSION.SDK_INT < 31) return null;
@@ -967,6 +987,7 @@ public final class CallService extends Service {
     }
 
     private void releaseVoiceRoute() {
+        handler.removeCallbacks(reapplyVoiceRoute);
         if (audioManager == null || !voiceRouteConfigured) return;
         try {
             if (Build.VERSION.SDK_INT >= 31) {
@@ -1040,11 +1061,11 @@ public final class CallService extends Service {
                 .putString("callerName", callerName())
                 .putString("member", member)
                 .putString("reminderTitle", reminderTitle())
-                .putString("question", question())
-                .putString("answerA", answerA())
-                .putString("answerB", answerB())
-                .putString("answerC", answerC())
-                .putString("answerD", answerD())
+                .putString("question", question()) // Conversation text stays in the spoken language.
+                .putString("answerA", answerA(language))
+                .putString("answerB", answerB(language))
+                .putString("answerC", answerC(language))
+                .putString("answerD", answerD(language))
                 .putBoolean("customCall", customCall())
                 .putInt("customAnswerCount", customAnswerCount())
                 .putBoolean("showRemindLater", customCall() && !selectingDelay)
@@ -1054,10 +1075,18 @@ public final class CallService extends Service {
     }
 
     private String reminderTitle() {
-        return safe(label, AppLanguage.ui(language, "Reminder call"));
+        return safe(label, AppLanguage.ui(UI_LANGUAGE, "Reminder call"));
     }
 
-    private String question() {
+    // Lite build: Chitti speaks, and the call screen shows the conversation and its answer buttons,
+    // in the reminder's language; call controls, labels and the call notification are English.
+    static final String UI_LANGUAGE = "en";
+
+    private String question() { return question(language); }
+
+    private String displayQuestion() { return question(UI_LANGUAGE); }
+
+    private String question(String language) {
         if (selectingDelay) return SpeechText.reminderDelayQuestion(language);
         if (customCall()) {
             return SpeechText.custom(activeSchedule.questions.get(step).prompt,
@@ -1072,7 +1101,7 @@ public final class CallService extends Service {
                 : SpeechText.medicineNotTaken(language);
     }
 
-    private String answerA() {
+    private String answerA(String language) {
         if (customCall()) return answerAt(0);
         if (step == 2) return "";
         if (step == 0) return ReminderScheduler.PHASE_MEAL.equals(phase)
@@ -1081,7 +1110,7 @@ public final class CallService extends Service {
                 ? AppLanguage.ui(language, "Okay") : SpeechText.answerTaken(language);
     }
 
-    private String answerB() {
+    private String answerB(String language) {
         if (customCall()) return answerAt(1);
         if (step == 0) return ReminderScheduler.PHASE_MEAL.equals(phase)
                 ? "" : SpeechText.answerNotTaken(language);
@@ -1091,12 +1120,12 @@ public final class CallService extends Service {
         return "";
     }
 
-    private String answerC() {
+    private String answerC(String language) {
         if (customCall()) return answerAt(2);
         return "";
     }
 
-    private String answerD() {
+    private String answerD(String language) {
         return customCall() ? answerAt(3) : "";
     }
 
@@ -1141,7 +1170,7 @@ public final class CallService extends Service {
         return expectedDose.get(Calendar.HOUR_OF_DAY) < 12;
     }
 
-    private String callerName() { return AppLanguage.caller(language); }
+    private String callerName() { return AppLanguage.caller(UI_LANGUAGE); }
 
     private static String safe(String value, String fallback) {
         return value == null || value.trim().isEmpty() ? fallback : value.trim();

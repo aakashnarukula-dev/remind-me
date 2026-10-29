@@ -91,6 +91,7 @@ public final class MainActivity extends FragmentActivity {
     private boolean scheduleListenerRegistered;
     private boolean statusListenerRegistered;
     private ScrollView mainScroll;
+    private LiteSignIn liteSignIn;
     private AgendaTimeline agendaTimeline;
     private final Map<TextView, RemoteStore.Schedule> statusPills = new HashMap<>();
     private RemoteStore.Config optimisticConfig;
@@ -226,8 +227,7 @@ public final class MainActivity extends FragmentActivity {
         int previousScrollY = mainScroll == null ? 0 : mainScroll.getScrollY();
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(Ui.BG);
-        page.setClipChildren(true);
+        page.setBackgroundColor(LITE_BG);
         page.addView(buildHomeHeader(config), Ui.matchWrap());
 
         ScrollView scroll = new ScrollView(this);
@@ -235,10 +235,10 @@ public final class MainActivity extends FragmentActivity {
         scroll.setFillViewport(true);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(Ui.dp(this, 18), Ui.dp(this, 4), Ui.dp(this, 18), Ui.dp(this, 12));
+        body.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), Ui.dp(this, 16));
         Ui.safeArea(body, true, false, true, true);
-        addSkipBanner(body, config);
-        addSchedules(body, config);
+        addPermissionButton(body);
+        addLiteSchedules(body, config);
         scroll.addView(body);
         page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         mainScroll = scroll;
@@ -247,37 +247,82 @@ public final class MainActivity extends FragmentActivity {
         scroll.post(() -> { if (mainScroll == scroll) scroll.scrollTo(0, previousScrollY); });
     }
 
+    // Lite build: the old read-only "Medicine schedule" look. Admin manages every reminder.
+    private static final int LITE_BG = Color.rgb(246, 247, 251);
+    private static final int LITE_TITLE = Color.rgb(18, 38, 58);
+    private static final int LITE_MUTED = Color.rgb(100, 112, 128);
+    private static final int[] LITE_CARDS = {
+            Color.rgb(230, 242, 251), Color.rgb(230, 245, 237), Color.rgb(254, 238, 228),
+            Color.rgb(242, 236, 252), Color.rgb(253, 246, 224)
+    };
+
+    private TextView liteText(String value, float size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, size);
+        view.setTextColor(color);
+        view.setTypeface(android.graphics.Typeface.DEFAULT, bold
+                ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        return view;
+    }
+
     private View buildHomeHeader(RemoteStore.Config config) {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(Ui.dp(this, 18), Ui.dp(this, 4), Ui.dp(this, 18), Ui.dp(this, 4));
+        header.setPadding(Ui.dp(this, 20), Ui.dp(this, 18), Ui.dp(this, 12), Ui.dp(this, 12));
         Ui.safeArea(header, true, true, true, false);
-        View mark = new View(this);
-        mark.setBackground(Ui.reminderMark());
-        header.addView(mark, new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30)));
-        TextView brand = Ui.text(this, AppLanguage.title(currentLanguage()), 18, Ui.INK, true);
-        LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        brandParams.setMarginStart(Ui.dp(this, 10));
-        header.addView(brand, brandParams);
-        boolean skipping = config != null && config.skip != null
-                && !config.skip.isOver(System.currentTimeMillis());
-        TextView pause = new TextView(this);
-        pause.setBackground(Ui.actionBackground(this, skipping ? Ui.ACCENT : Ui.PRIMARY, 16));
-        pause.setForeground(Ui.pauseIcon(this, skipping ? Ui.WHITE : Ui.ACCENT));
-        pause.setContentDescription(AppLanguage.ui(this, "Skip reminders"));
-        pause.setOnClickListener(v -> showSkipDialog(config));
-        header.addView(pause, Ui.margins(Ui.dp(this, 44), Ui.dp(this, 44), this, 0, 0, 8, 0));
-        TextView add = new TextView(this);
-        add.setGravity(Gravity.CENTER);
-        add.setBackground(Ui.actionBackground(this, Ui.ACCENT, 16));
-        add.setForeground(Ui.plusIcon(this));
-        add.setContentDescription(AppLanguage.ui(this, "Add reminder"));
-        add.setOnClickListener(v -> showScheduleDialog(config, null));
-        header.addView(add, Ui.margins(Ui.dp(this, 44), Ui.dp(this, 44), this, 0, 0, 8, 0));
+        TextView title = liteText("Medicine schedule", 24, LITE_TITLE, true);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        long synced = remoteStore == null ? 0 : remoteStore.lastSync();
+        if (synced > 0) {
+            TextView syncedText = liteText("Synced on\n" + syncedLabel(synced), 12, LITE_MUTED, false);
+            syncedText.setGravity(Gravity.END);
+            header.addView(syncedText, Ui.margins(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, this, 8, 0, 4, 0));
+        }
         View profile = profileButton();
         profile.setOnClickListener(this::showProfileMenu);
-        header.addView(profile, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        header.addView(profile, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
         return header;
+    }
+
+    private static String syncedLabel(long millis) {
+        Calendar value = Calendar.getInstance();
+        value.setTimeInMillis(millis);
+        int day = value.get(Calendar.DAY_OF_MONTH);
+        String suffix = day >= 11 && day <= 13 ? "th"
+                : day % 10 == 1 ? "st" : day % 10 == 2 ? "nd" : day % 10 == 3 ? "rd" : "th";
+        return day + suffix + new java.text.SimpleDateFormat(" MMM yyyy, h:mm a", Locale.ENGLISH)
+                .format(value.getTime()).replace("AM", "am").replace("PM", "pm");
+    }
+
+    private void addLiteSchedules(LinearLayout body, RemoteStore.Config config) {
+        List<RemoteStore.Schedule> visible = new ArrayList<>();
+        if (config != null) for (RemoteStore.Schedule item : config.schedules) {
+            if (item.enabled) visible.add(item);
+        }
+        visible.sort(Comparator.comparingInt(item -> item.hour * 60 + item.minute));
+        if (visible.isEmpty()) {
+            TextView empty = liteText("No reminders yet. Admin adds them for you.", 16, LITE_MUTED, false);
+            empty.setPadding(0, Ui.dp(this, 28), 0, Ui.dp(this, 32));
+            body.addView(empty);
+            return;
+        }
+        for (int i = 0; i < visible.size(); i++) {
+            RemoteStore.Schedule schedule = visible.get(i);
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(Ui.dp(this, 22), Ui.dp(this, 18), Ui.dp(this, 22), Ui.dp(this, 18));
+            card.setBackground(Ui.rounded(LITE_CARDS[i % LITE_CARDS.length], 20, this));
+            card.setElevation(Ui.dp(this, 2));
+            card.addView(liteText(schedule.label, 22, LITE_TITLE, true));
+            String when = timeText(schedule).replace("AM", "am").replace("PM", "pm")
+                    + "  ·  " + daysText(schedule.days);
+            card.addView(liteText(when, 16, LITE_MUTED, false), spaced(0, 4, 0, 0));
+            body.addView(card, spaced(0, i == 0 ? 8 : 0, 0, 16));
+        }
     }
 
     private String currentLanguage() {
@@ -297,57 +342,27 @@ public final class MainActivity extends FragmentActivity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
         card.setBackground(Ui.roundedWithStroke(Ui.RAISED2, 18, Ui.LINE, 1, this));
-        PopupWindow popup = new PopupWindow(card, Ui.dp(this, 286),
+        PopupWindow popup = new PopupWindow(card, Ui.dp(this, 240),
                 ViewGroup.LayoutParams.WRAP_CONTENT, true);
 
         addPermissionButton(card);
-        TextView heading = Ui.text(this, AppLanguage.ui(this, "Language"),
-                13, Ui.MUTED, true);
-        card.addView(heading, spaced(6, 2, 6, 8));
-
-        String selected = currentLanguage();
-        for (int rowIndex = 0; rowIndex < 3; rowIndex++) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            for (int column = 0; column < 2; column++) {
-                int index = rowIndex * 2 + column;
-                Button language = button(AppLanguage.NAMES[index],
-                        AppLanguage.CODES[index].equals(selected) ? Ui.GOLD : Ui.RAISED,
-                        Ui.INK);
-                Ui.typography(language, 12, true);
-                final String code = AppLanguage.CODES[index];
-                language.setOnClickListener(v -> {
-                    AppLanguage.set(this, code);
-                    popup.dismiss();
-                    render();
-                });
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                        0, Ui.dp(this, 42), 1f);
-                if (column == 0) params.setMarginEnd(Ui.dp(this, 6));
-                row.addView(language, params);
-            }
-            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (rowIndex > 0) rowParams.topMargin = Ui.dp(this, 6);
-            card.addView(row, rowParams);
-        }
-
         Button logout = button("Log out", Ui.RAISED, Ui.DANGER);
         Ui.typography(logout, 12, true);
         logout.setOnClickListener(v -> {
             popup.dismiss();
             signOutUser();
         });
-        card.addView(logout, spaced(0, 10, 0, 0));
+        card.addView(logout, spaced(0, callPermissionsReady() ? 0 : 10, 0, 0));
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setOutsideTouchable(true);
         popup.setElevation(Ui.dp(this, 10));
-        popup.showAsDropDown(anchor, 0, Ui.dp(this, 6), Gravity.START);
+        popup.showAsDropDown(anchor, 0, Ui.dp(this, 6), Gravity.END);
     }
 
     private void signOutUser() {
         if (sync != null) sync.stop();
         FirebaseAuth.getInstance().signOut();
+        if (liteSignIn != null) liteSignIn.reset();
         otpSent = false;
         loginMessage = "";
         loginMessageError = false;
@@ -359,6 +374,10 @@ public final class MainActivity extends FragmentActivity {
         agendaTimeline = null;
         statusPills.clear();
         optimisticConfig = null;
+        if (phoneLogin == null || !phoneLogin.isSignedInWithPhone()) {
+            renderLiteSignIn();
+            return;
+        }
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         android.widget.FrameLayout root = new android.widget.FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
@@ -522,6 +541,31 @@ public final class MainActivity extends FragmentActivity {
         setContentView(root);
     }
 
+    private void renderLiteSignIn() {
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        if (liteSignIn == null) {
+            liteSignIn = new LiteSignIn(this, new LiteSignIn.Actions() {
+                @Override public void sendOtp(String phone) {
+                    authBusy = true;
+                    loginPhone = phone;
+                    phoneLogin.sendOtp(phone, loginListener());
+                }
+
+                @Override public void verify(String code) {
+                    authBusy = true;
+                    phoneLogin.verifyOtp(code, loginListener());
+                }
+
+                @Override public void truecaller() {
+                    tryAutoTruecallerLogin();
+                }
+            });
+        }
+        liteSignIn.setTruecallerAvailable(phoneLogin != null
+                && phoneLogin.isTruecallerInstalled() && phoneLogin.isTruecallerUsable());
+        if (liteSignIn.getView().getParent() == null) setContentView(liteSignIn.getView());
+    }
+
     private void keepLoginCardAboveKeyboard(View card) {
         if (Build.VERSION.SDK_INT < 30) return;
         card.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -557,6 +601,7 @@ public final class MainActivity extends FragmentActivity {
                     authBusy = false;
                     loginMessage = "OTP sent to " + phone;
                     loginMessageError = false;
+                    if (liteSignIn != null) liteSignIn.codeSent();
                     renderLogin();
                 });
             }
@@ -568,6 +613,7 @@ public final class MainActivity extends FragmentActivity {
                     authBusy = true;
                     loginMessage = "Restoring reminders…";
                     loginMessageError = false;
+                    if (liteSignIn != null) liteSignIn.reset();
                     renderLogin();
                     restorePhoneAssignment();
                 });
@@ -578,6 +624,7 @@ public final class MainActivity extends FragmentActivity {
                     authBusy = false;
                     loginMessage = message;
                     loginMessageError = true;
+                    if (liteSignIn != null) liteSignIn.error(message);
                     renderLogin();
                 });
             }
@@ -1992,7 +2039,8 @@ public final class MainActivity extends FragmentActivity {
         Button permissions = button(missingPermissionLabel(), Ui.RAISED2, Ui.INK);
         permissions.setOnClickListener(v -> openMissingPermission());
         LinearLayout.LayoutParams params = Ui.matchWrap();
-        params.topMargin = Ui.dp(this, 22);
+        params.topMargin = Ui.dp(this, 12);
+        params.bottomMargin = Ui.dp(this, 12);
         body.addView(permissions, params);
     }
 

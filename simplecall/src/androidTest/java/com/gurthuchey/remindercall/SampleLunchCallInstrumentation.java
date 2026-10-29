@@ -45,10 +45,12 @@ public final class SampleLunchCallInstrumentation extends Instrumentation {
                     for (int index = 0; index < schedules.length(); index++) {
                         JSONObject candidate = schedules.optJSONObject(index);
                         if (candidate == null || !candidate.optBoolean("enabled", true)) continue;
-                        boolean matches = requestedId == null || requestedId.trim().isEmpty()
+                        boolean anySchedule = arguments != null
+                                && "true".equals(arguments.getString("anySchedule"));
+                        boolean matches = anySchedule || (requestedId == null || requestedId.trim().isEmpty()
                                 ? candidate.optJSONArray("questions") != null
                                         && candidate.optJSONArray("questions").length() > 0
-                                : requestedId.trim().equals(candidate.optString("id"));
+                                : requestedId.trim().equals(candidate.optString("id")));
                         if (matches) {
                             requestedSchedule = candidate;
                             break;

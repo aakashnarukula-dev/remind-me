@@ -141,6 +141,8 @@ final class RemoteStore {
         }
     }
 
+    static final String LITE_CALL_LANGUAGE = "te";
+
     static final class Schedule {
         String id;
         String label;
@@ -243,13 +245,16 @@ final class RemoteStore {
                     .put("enabled", enabled);
         }
 
-        boolean textReminder() { return "reminder".equals(deliveryMode); }
+        // Lite build: text reminder mode is left out, so every reminder rings as a call.
+        boolean textReminder() { return false; }
 
         boolean custom() { return !"medicine".equals(category); }
 
         boolean scripted() { return !questions.isEmpty(); }
 
+        // Lite build: every call is spoken and shown in Telugu, whatever script the reminder uses.
         String detectedLanguage() {
+            if (LITE_CALL_LANGUAGE != null) return LITE_CALL_LANGUAGE;
             StringBuilder text = new StringBuilder(label == null ? "" : label);
             for (ScriptQuestion question : questions) {
                 text.append(' ').append(question.prompt);

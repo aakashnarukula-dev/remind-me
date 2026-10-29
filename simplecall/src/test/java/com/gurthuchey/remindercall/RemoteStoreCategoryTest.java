@@ -1,6 +1,7 @@
 package com.gurthuchey.remindercall;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -77,11 +78,12 @@ public final class RemoteStoreCategoryTest {
         assertEquals(0, RemoteStore.Schedule.fromRemote(enabled).confirmationMinutes);
     }
 
-    @Test public void reminderModeSurvivesRemoteParsingAndLegacyDefaultsToCall() {
+    @Test public void reminderModeSurvivesRemoteParsingButLiteBuildAlwaysCalls() {
         Map<String, Object> schedule = baseSchedule(null);
         assertEquals("call", RemoteStore.Schedule.fromRemote(schedule).deliveryMode);
         schedule.put("deliveryMode", "reminder");
-        assertTrue(RemoteStore.Schedule.fromRemote(schedule).textReminder());
+        assertEquals("reminder", RemoteStore.Schedule.fromRemote(schedule).deliveryMode);
+        assertFalse(RemoteStore.Schedule.fromRemote(schedule).textReminder());
         schedule.put("deliveryMode", "unknown");
         assertEquals("call", RemoteStore.Schedule.fromRemote(schedule).deliveryMode);
     }

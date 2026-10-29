@@ -30,11 +30,11 @@ public final class ReminderLanguageTest {
         assertEquals("te", schedule.detectedLanguage());
     }
 
-    @Test public void medicineLanguageComesFromMedicineName() {
+    @Test public void liteBuildCallsInTeluguEvenForEnglishMedicineNames() {
         RemoteStore.Schedule schedule = new RemoteStore.Schedule();
         schedule.label = "Vitamin B Complex";
-        schedule.language = "te";
-        assertEquals("en", schedule.detectedLanguage());
+        schedule.language = "en";
+        assertEquals("te", schedule.detectedLanguage());
 
         schedule.label = "విటమిన్ బి కాంప్లెక్స్";
         assertEquals("te", schedule.detectedLanguage());

@@ -373,9 +373,10 @@ final class RemoteSync {
         // Never expose or schedule a revision until every required natural voice clip is
         // present and validated. Firestore listeners can receive the member write before
         // the server finishes generating clips; the later FCM sync retries this atomically.
-        if (!VoiceClipCache.prepareBlocking(context, snapshot.getReference(), updated)) {
-            return new ApplyResult(false, false, false);
-        }
+        // Lite build: calls are forced to Telugu, so the server may never generate some clips
+        // (it voices English-named reminders in English). Apply the schedule anyway; any line
+        // without a cached clip falls back to Android text-to-speech.
+        VoiceClipCache.prepareBlocking(context, snapshot.getReference(), updated);
 
         synchronized (APPLY_LOCK) {
             RemoteStore.Config current = store.load();
