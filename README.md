@@ -70,6 +70,8 @@ Because the final user package is `com.gurthuchey.app`, an older build using `co
 
 ## Build and checks
 
+The Functions lockfile includes refreshed HTTP and Firebase transport dependencies. Reinstall with `npm ci --prefix functions` before running the Functions checks.
+
 Use JDK 17 and Android SDK 35:
 
 ```bash
