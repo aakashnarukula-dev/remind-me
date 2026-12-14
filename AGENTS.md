@@ -1,3 +1,5 @@
 # Remind Me
 
-This repo contains the Android reminder apps and Firebase Functions. Follow [Installation and Build and checks](README.md) for device setup and authentication. Set up Android Studio, the SDK and Java as documented. Use the root Gradle wrapper for builds and tests, plus `npm run check --prefix functions` for the Functions check. Verify alarm delivery and completion on a test phone or emulator. Preserve the existing app identities and signing setup for releases.
+This repo contains the Android reminder apps and Firebase Functions. Start with [Installation](README.md#installation) and [Build and checks](README.md#build-and-checks). Use JDK 17 and Android SDK 35. From the root use the wrapper for `./gradlew test lintRelease assembleRelease`.
+
+For Functions checks, run `npm ci --prefix functions` then `npm run check --prefix functions` with the Node version in its manifest. Verify calls and notifications with fixtures or test devices. Keep device signing and Firebase credentials in the existing private configuration.
